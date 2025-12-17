@@ -1,0 +1,4 @@
+[0316/134114.866:ERROR:file_io.cc(89)] ReadExactly: expected 40, observed 0
+[0317/110024.756:ERROR:file_io.cc(89)] ReadExactly: expected 40, observed 0
+[0317/144958.357:ERROR:file_io.cc(36)] ReadFile: Not enough memory resources are available to process this command. (0x8)
+[0317/144958.653:ERROR:crash_report_database_win.cc(423)] failed to read header
