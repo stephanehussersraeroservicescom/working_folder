@@ -24,7 +24,21 @@ PRODUCT_CLASS_MAP = {
     'BHCGUW': ('BHC-GUW', 'Ultrasuede BHC-GU Wide', 66, 'LY', '12-14'),
     'BHC-GUW': ('BHC-GUW', 'Ultrasuede BHC-GU Wide', 66, 'LY', '12-14'),
     'BHCW': ('BHCW', 'Ultrasuede BHC Wide', 66, 'LY', '12-14'),
+    'BHCM': ('BHCM', 'Ultrasuede BHC Melange', 66, 'LY', '12-14'),
+    'BHC-PDB': ('BHC', 'Ultrasuede BHC', 66, 'LY', '12-14'),
     'BHC': ('BHC', 'Ultrasuede BHC', 66, 'LY', '12-14'),
+
+    # Tapis Seating / Promessa numbered series
+    '590-': ('590FR', 'Promessa Paloma', 500, 'LY', '12-14'),
+    '591-': ('591FR', 'Promessa Pumice', 500, 'LY', '12-14'),
+    '592-': ('592FR', 'Promessa Roccia Pro', 500, 'LY', '12-14'),
+    '593-': ('593FR', 'Promessa MetroTech', 500, 'LY', '12-14'),
+    '291-': ('291FR', 'Tapis Seating Promessa', 500, 'LY', '12-14'),
+
+    # TapiSuede commercial/seating variants
+    'TCSPRMT': ('TCSPRMTFR', 'TapiSuede Promessa MetroTech', 99, 'LY', '12-14'),
+    'TCSPM': ('TCSPMFR', 'TapiSuede Promessa', 99, 'LY', '12-14'),
+    'TCS': ('TCSFR', 'TapiSuede Commercial', 99, 'LY', '12-14'),
 
     # Ultrasuede variants
     'USML': ('USMLFRC', 'US Melange', 99, 'LY', '12-14'),
@@ -61,6 +75,9 @@ PRODUCT_CLASS_MAP = {
     'ULFR': ('ULFR', 'Ultraleather', 500, 'LY', '12-14'),
     'ULNF': ('ULFR', 'Ultraleather', 500, 'LY', '12-14'),
     'UL': ('ULFR', 'Ultraleather', 500, 'LY', '12-14'),
+
+    # UF Select
+    'UFSI': ('UFSIFR', 'UF Select', 500, 'LY', '12-14'),
 }
 
 # Treatment indicators to strip when computing root
@@ -84,7 +101,7 @@ def parse_a1_value(a1_value):
     a1_value = a1_value.strip()
 
     # Skip values that are clearly headers or descriptions
-    if a1_value.upper() in ['MILL ORDER', 'MILL ORDERS', 'PART #', 'PATNAM']:
+    if a1_value.upper() in ['MILL ORDER', 'MILL ORDERS', 'PART #', 'PATNAM', 'COLOR #']:
         return None, None, None
 
     # Skip values with colons (like "GP0001 LA Mid Blue: FR WITH SCOTCH GUARD")
@@ -92,9 +109,30 @@ def parse_a1_value(a1_value):
         # Try to parse just the part before the colon
         a1_value = a1_value.split(':')[0].strip()
 
-    # Pattern: PREFIX (letters/hyphens) followed by 4-digit code, then color name
+    # Pattern 1: Numeric prefix like "590-1420 Burdeos" or "590-1420FR12 Burdeos"
+    match = re.match(r'^(\d{3})-(\d{4})([A-Z0-9]*)\s+(.*)$', a1_value, re.IGNORECASE)
+    if match:
+        prefix = f"{match.group(1)}-"
+        color_code = match.group(2)
+        suffix = match.group(3)  # Could be "FR12" or empty
+        color_name = match.group(4).strip()
+        # Include suffix in prefix if present
+        if suffix:
+            prefix = f"{match.group(1)}-{match.group(2)}{suffix}"
+            return prefix, color_code, color_name
+        return prefix, color_code, color_name
+
+    # Pattern 2: PREFIX (letters/hyphens) followed by 4-digit code, then color name
     # Handle prefixes like BHC-SS-, BHCSS, US, etc.
     match = re.match(r'^([A-Z]+(?:-[A-Z]+)*-?)(\d{4})\s*[-]?\s*(.*)$', a1_value, re.IGNORECASE)
+    if match:
+        prefix = match.group(1).upper()
+        color_code = match.group(2)
+        color_name = match.group(3).strip()
+        return prefix, color_code, color_name
+
+    # Pattern 3: Handle BHC(M?)5612 style prefixes
+    match = re.match(r'^([A-Z]+)\([A-Z?]+\)(\d{4})\s*(.*)$', a1_value, re.IGNORECASE)
     if match:
         prefix = match.group(1).upper()
         color_code = match.group(2)
@@ -293,40 +331,51 @@ def main():
     processed_files = 0
     skipped_files = 0
 
-    # Folders to skip (non-product data)
-    skip_folders = {'Cleaning Kits', 'Deduction files', 'JAMCO CORES', 'NY Samples',
-                    'Quarterly Inventory ', 'Sample Roll', 'Commercial Seating',
-                    'MONTAGE UF SELECT', 'TPL', 'TVSS', 'Tapis Seating', 'Argentina'}
+    # Folder names to skip (non-product data)
+    skip_folder_names = {'Cleaning Kits', 'Deduction files', 'JAMCO CORES', 'NY Samples',
+                         'Quarterly Inventory ', 'Sample Roll', 'Commercial Seating',
+                         'MONTAGE UF SELECT', 'TPL', 'TVSS', 'Argentina', 'Obsolete ',
+                         'EOM UF Inventory Files', '2025', 'LINEAR METER', 'LINEAR YARD',
+                         'Pattonair'}
 
-    # Process all folders
-    for folder in sorted(base_dir.iterdir()):
-        if not folder.is_dir():
+    # Find ALL xlsx files recursively
+    all_xlsx_files = list(base_dir.rglob("*.xlsx"))
+    print(f"Found {len(all_xlsx_files)} total Excel files")
+
+    # Filter out files we don't want
+    xlsx_files = []
+    for f in all_xlsx_files:
+        # Skip based on filename
+        if f.name.startswith('.') or f.name.startswith('~'):
+            continue
+        if 'TEMPLATE' in f.name:
+            continue
+        if 'Inventory Summary' in f.name or 'Inventory' in f.name:
+            continue
+        if 'List' in f.name or 'Sheet' in f.name:
             continue
 
-        if folder.name in skip_folders:
-            print(f"Skipping folder: {folder.name}")
+        # Skip files in certain folders
+        skip = False
+        for part in f.parts:
+            if part in skip_folder_names:
+                skip = True
+                break
+        if skip:
             continue
 
-        print(f"\nProcessing folder: {folder.name}")
+        xlsx_files.append(f)
 
-        # Get all xlsx files
-        xlsx_files = [f for f in folder.iterdir()
-                      if f.suffix.lower() == '.xlsx'
-                      and not f.name.startswith('.')
-                      and not f.name.startswith('~')
-                      and 'TEMPLATE' not in f.name
-                      and 'Inventory Summary' not in f.name
-                      and 'Inventory' not in f.name
-                      and 'List' not in f.name
-                      and 'Sheet' not in f.name]
+    print(f"Processing {len(xlsx_files)} product Excel files")
 
-        for xlsx_file in sorted(xlsx_files):
-            rows = process_excel_file(xlsx_file)
-            if rows:
-                all_rows.extend(rows)
-                processed_files += 1
-            else:
-                skipped_files += 1
+    # Process each file
+    for xlsx_file in sorted(xlsx_files):
+        rows = process_excel_file(xlsx_file)
+        if rows:
+            all_rows.extend(rows)
+            processed_files += 1
+        else:
+            skipped_files += 1
 
     # Sort rows by product_class_code, root_part_mill_order, treatment
     all_rows.sort(key=lambda x: (x['product_class_code'], x['root_part_mill_order'], x['treatment']))
